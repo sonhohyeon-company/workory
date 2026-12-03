@@ -1,0 +1,538 @@
+// Workory 데이터베이스 스키마
+// 규칙
+// - 모든 조직 소유 데이터는 organization_id 를 가진다.
+// - 조직 간 참조 오류를 DB 에서 막기 위해 (id, organization_id) 복합 FK 를 사용한다.
+// - 시각은 UTC timestamptz, 업무 귀속 일자는 조직 시간대 기준 local_date(date) 로 저장한다.
+// - 시간은 정수 초, 금액은 정수(마이크로 단위) 로 저장한다.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AuthProvider {
+  LOCAL
+  SUPABASE
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum MemberStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum TeamRole {
+  MANAGER
+  MEMBER
+}
+
+enum ProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum WorkLogKind {
+  WORK
+  BREAK
+}
+
+enum WorkLogSource {
+  TIMER
+  MANUAL
+  NATURAL_LANGUAGE
+  COPY
+}
+
+enum DailyReportStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalAction {
+  APPROVE
+  REJECT
+}
+
+enum WeeklyReportStatus {
+  DRAFT
+  APPROVED
+}
+
+enum AiFeature {
+  REWRITE
+  PARSE
+  WEEKLY_NARRATIVE
+}
+
+enum AiGenerationStatus {
+  SUCCESS
+  FALLBACK
+  FAILED
+}
+
+model User {
+  id              String       @id @default(uuid()) @db.Uuid
+  email           String       @unique
+  name            String
+  passwordHash    String?      @map("password_hash")
+  authProvider    AuthProvider @default(LOCAL) @map("auth_provider")
+  externalAuthId  String?      @unique @map("external_auth_id")
+  timezone        String       @default("Asia/Seoul")
+  isPlatformAdmin Boolean      @default(false) @map("is_platform_admin")
+  lastLoginAt     DateTime?    @map("last_login_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions      Session[]
+  memberships   OrganizationMember[]
+  teamMembers   TeamMember[]
+  workLogs      WorkLog[]
+  favorites     FavoriteTask[]
+  dailyReports  DailyReport[]
+  idempotencies IdempotencyKey[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent String?   @map("user_agent")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Organization {
+  id                String   @id @default(uuid()) @db.Uuid
+  name              String
+  slug              String   @unique
+  timezone          String   @default("Asia/Seoul")
+  /// 1 M/D 기준 시간
+  hoursPerManDay    Int      @default(8) @map("hours_per_man_day")
+  /// 1 M/M 기준 일수
+  daysPerManMonth   Int      @default(20) @map("days_per_man_month")
+  /// 업무 시간 중복 허용 정책 (false 면 중복 시 제출 불가)
+  allowOverlap      Boolean  @default(false) @map("allow_overlap")
+  /// 외부 AI 로 업무 원문 전송 허용 (기본 금지: 규칙 기반 엔진만 사용)
+  externalAiEnabled Boolean  @default(false) @map("external_ai_enabled")
+  /// 월간 AI 호출 한도 (0 = 무제한)
+  monthlyAiLimit    Int      @default(2000) @map("monthly_ai_limit")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members          OrganizationMember[]
+  departments      Department[]
+  teams            Team[]
+  teamMembers      TeamMember[]
+  invitations      Invitation[]
+  projects         Project[]
+  workLogs         WorkLog[]
+  workLogRevisions WorkLogRevision[]
+  favorites        FavoriteTask[]
+  glossaries       Glossary[]
+  aiGenerations    AiGeneration[]
+  dailyReports     DailyReport[]
+  dailyVersions    DailyReportVersion[]
+  approvals        ReportApproval[]
+  weeklyReports    WeeklyReport[]
+  weeklyVersions   WeeklyReportVersion[]
+  auditLogs        AuditLog[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrgRole      @default(MEMBER)
+  status         MemberStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model Department {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  teams          Team[]
+
+  @@unique([organizationId, name])
+  @@unique([id, organizationId])
+  @@map("departments")
+}
+
+model Team {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  departmentId   String?      @map("department_id") @db.Uuid
+  department     Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId])
+  name           String
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  members       TeamMember[]
+  projects      Project[]
+  invitations   Invitation[]
+  dailyReports  DailyReport[]
+  weeklyReports WeeklyReport[]
+  glossaries    Glossary[]
+
+  @@unique([organizationId, name])
+  @@unique([id, organizationId])
+  @@map("teams")
+}
+
+model TeamMember {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teamId         String       @map("team_id") @db.Uuid
+  team           Team         @relation(fields: [teamId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           TeamRole     @default(MEMBER)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([teamId, userId])
+  @@index([organizationId, userId])
+  @@map("team_members")
+}
+
+model Invitation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           OrgRole      @default(MEMBER)
+  teamId         String?      @map("team_id") @db.Uuid
+  team           Team?        @relation(fields: [teamId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  teamRole       TeamRole     @default(MEMBER) @map("team_role")
+  /// 토큰 원문은 저장하지 않고 SHA-256 해시만 저장
+  tokenHash      String       @unique @map("token_hash")
+  invitedById    String       @map("invited_by_id") @db.Uuid
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz(3)
+  acceptedAt     DateTime?    @map("accepted_at") @db.Timestamptz(3)
+  revokedAt      DateTime?    @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, email])
+  @@map("invitations")
+}
+
+model Project {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teamId         String?       @map("team_id") @db.Uuid
+  team           Team?         @relation(fields: [teamId, organizationId], references: [id, organizationId])
+  code           String
+  name           String
+  clientName     String?       @map("client_name")
+  status         ProjectStatus @default(ACTIVE)
+  plannedMinutes Int?          @map("planned_minutes")
+  startDate      DateTime?     @map("start_date") @db.Date
+  endDate        DateTime?     @map("end_date") @db.Date
+  description    String?
+  aliases        String[]      @default([])
+  externalId     String?       @map("external_id")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workLogs   WorkLog[]
+  favorites  FavoriteTask[]
+  glossaries Glossary[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@map("projects")
+}
+
+model WorkLog {
+  id                String        @id @default(uuid()) @db.Uuid
+  organizationId    String        @map("organization_id") @db.Uuid
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId            String        @map("user_id") @db.Uuid
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId         String?       @map("project_id") @db.Uuid
+  project           Project?      @relation(fields: [projectId, organizationId], references: [id, organizationId])
+  kind              WorkLogKind   @default(WORK)
+  source            WorkLogSource @default(MANUAL)
+  startedAt         DateTime      @map("started_at") @db.Timestamptz(3)
+  endedAt           DateTime?     @map("ended_at") @db.Timestamptz(3)
+  /// 종료된 기록의 경과 시간(초). 서버가 started_at/ended_at 으로 계산하여 저장 (집계용)
+  durationSec       Int?          @map("duration_sec")
+  /// 조직 시간대 기준 귀속 일자 (시작 시각 기준)
+  localDate         DateTime      @map("local_date") @db.Date
+  /// 실행 중인 타이머면 user_id, 아니면 NULL. UNIQUE 제약으로 사용자당 활성 타이머 1개를 보장
+  runningUserId     String?       @unique @map("running_user_id") @db.Uuid
+  /// 팀원이 입력한 원본 (AI 결과와 분리 저장)
+  rawText           String        @default("") @map("raw_text")
+  category          String?
+  result            String?
+  issue             String?
+  resolution        String?
+  link              String?
+  /// 사용자가 확인한 보고 문장
+  reportTitle       String?       @map("report_title")
+  reportBullets     String[]      @default([]) @map("report_bullets")
+  selectedTags      String[]      @default([]) @map("selected_tags")
+  reportEdited      Boolean       @default(false) @map("report_edited")
+  reportConfirmedAt DateTime?     @map("report_confirmed_at") @db.Timestamptz(3)
+  aiGenerationId    String?       @map("ai_generation_id") @db.Uuid
+  /// 오프라인 재전송 중복 방지용 클라이언트 요청 ID
+  clientRequestId   String?       @map("client_request_id")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  revisions WorkLogRevision[]
+
+  @@unique([userId, clientRequestId])
+  @@index([organizationId, userId, localDate])
+  @@index([organizationId, projectId, localDate])
+  @@map("work_logs")
+}
+
+model WorkLogRevision {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workLogId      String       @map("work_log_id") @db.Uuid
+  workLog        WorkLog      @relation(fields: [workLogId], references: [id], onDelete: Cascade)
+  actorId        String       @map("actor_id") @db.Uuid
+  changeType     String       @map("change_type")
+  before         Json?
+  after          Json?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([workLogId])
+  @@map("work_log_revisions")
+}
+
+model FavoriteTask {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId      String?      @map("project_id") @db.Uuid
+  project        Project?     @relation(fields: [projectId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  label          String
+  rawText        String       @default("") @map("raw_text")
+  sortOrder      Int          @default(0) @map("sort_order")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, userId])
+  @@map("favorite_tasks")
+}
+
+model Glossary {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teamId         String?      @map("team_id") @db.Uuid
+  team           Team?        @relation(fields: [teamId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  projectId      String?      @map("project_id") @db.Uuid
+  project        Project?     @relation(fields: [projectId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  term           String
+  expression     String
+  synonyms       String[]     @default([])
+  isActive       Boolean      @default(true) @map("is_active")
+  createdById    String       @map("created_by_id") @db.Uuid
+  updatedById    String       @map("updated_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, isActive])
+  @@map("organization_glossaries")
+}
+
+model AiGeneration {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String             @map("user_id") @db.Uuid
+  workLogId      String?            @map("work_log_id") @db.Uuid
+  feature        AiFeature
+  provider       String
+  model          String
+  promptVersion  String             @map("prompt_version")
+  /// 입력(원문+프로젝트+용어사전+문체) 해시. 원문 자체는 저장하지 않는다. 캐시 키로 사용.
+  inputHash      String             @map("input_hash")
+  output         Json?
+  guardReport    Json?              @map("guard_report")
+  status         AiGenerationStatus
+  errorCode      String?            @map("error_code")
+  inputTokens    Int                @default(0) @map("input_tokens")
+  outputTokens   Int                @default(0) @map("output_tokens")
+  costMicroUsd   Int                @default(0) @map("cost_micro_usd")
+  latencyMs      Int                @default(0) @map("latency_ms")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, feature, inputHash])
+  @@index([organizationId, createdAt])
+  @@map("ai_generations")
+}
+
+model DailyReport {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @map("organization_id") @db.Uuid
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId          String            @map("user_id") @db.Uuid
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId          String            @map("team_id") @db.Uuid
+  team            Team              @relation(fields: [teamId, organizationId], references: [id, organizationId])
+  reportDate      DateTime          @map("report_date") @db.Date
+  status          DailyReportStatus @default(DRAFT)
+  currentVersion  Int               @default(0) @map("current_version")
+  note            String?
+  submittedAt     DateTime?         @map("submitted_at") @db.Timestamptz(3)
+  decidedAt       DateTime?         @map("decided_at") @db.Timestamptz(3)
+  decidedById     String?           @map("decided_by_id") @db.Uuid
+  decisionComment String?           @map("decision_comment")
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  versions  DailyReportVersion[]
+  approvals ReportApproval[]
+
+  @@unique([organizationId, userId, reportDate])
+  @@unique([id, organizationId])
+  @@index([organizationId, teamId, reportDate])
+  @@map("daily_reports")
+}
+
+model DailyReportVersion {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dailyReportId  String       @map("daily_report_id") @db.Uuid
+  dailyReport    DailyReport  @relation(fields: [dailyReportId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  version        Int
+  /// 제출 시점의 불변 스냅샷 (항목, 문장, 시간, 합계)
+  snapshot       Json
+  totalSec       Int          @map("total_sec")
+  submittedById  String       @map("submitted_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([dailyReportId, version])
+  @@map("daily_report_versions")
+}
+
+model ReportApproval {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dailyReportId  String         @map("daily_report_id") @db.Uuid
+  dailyReport    DailyReport    @relation(fields: [dailyReportId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  version        Int
+  action         ApprovalAction
+  comment        String?
+  actorId        String         @map("actor_id") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([dailyReportId])
+  @@map("report_approvals")
+}
+
+model WeeklyReport {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teamId         String             @map("team_id") @db.Uuid
+  team           Team               @relation(fields: [teamId, organizationId], references: [id, organizationId])
+  periodStart    DateTime           @map("period_start") @db.Date
+  periodEnd      DateTime           @map("period_end") @db.Date
+  status         WeeklyReportStatus @default(DRAFT)
+  currentVersion Int                @default(0) @map("current_version")
+  createdById    String             @map("created_by_id") @db.Uuid
+  approvedById   String?            @map("approved_by_id") @db.Uuid
+  approvedAt     DateTime?          @map("approved_at") @db.Timestamptz(3)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  versions WeeklyReportVersion[]
+
+  @@unique([organizationId, teamId, periodStart])
+  @@unique([id, organizationId])
+  @@map("weekly_reports")
+}
+
+model WeeklyReportVersion {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  weeklyReportId String       @map("weekly_report_id") @db.Uuid
+  weeklyReport   WeeklyReport @relation(fields: [weeklyReportId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  version        Int
+  style          String
+  /// SQL 집계 수치 + AI 서술 + 원본 근거(work log id) + 누락 보고
+  data           Json
+  generationId   String?      @map("generation_id") @db.Uuid
+  createdById    String       @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([weeklyReportId, version])
+  @@map("weekly_report_versions")
+}
+
+model AuditLog {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorId        String?       @map("actor_id") @db.Uuid
+  action         String
+  entityType     String        @map("entity_type")
+  entityId       String?       @map("entity_id")
+  /// 업무 원문·토큰·키는 기록하지 않는다
+  metadata       Json?
+  ip             String?
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}
+
+model IdempotencyKey {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scope          String
+  key            String
+  requestHash    String   @map("request_hash")
+  responseStatus Int      @map("response_status")
+  responseBody   Json     @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([userId, scope, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}

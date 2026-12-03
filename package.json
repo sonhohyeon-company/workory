@@ -1,0 +1,28 @@
+{
+  "name": "workory",
+  "private": true,
+  "description": "Workory (워커리) — 업무 기록·AI 보고서·공수 관리 SaaS",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "turbo run dev --parallel --filter=@workory/api --filter=@workory/web",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test --concurrency=1",
+    "test:e2e": "pnpm --filter @workory/web test:e2e",
+    "db:generate": "pnpm --filter @workory/database db:generate",
+    "db:migrate": "pnpm --filter @workory/database db:migrate",
+    "db:deploy": "pnpm --filter @workory/database db:deploy",
+    "db:seed": "pnpm --filter @workory/database db:seed",
+    "db:reset": "pnpm --filter @workory/database db:reset",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "prettier": "^3.6.2",
+    "turbo": "^2.5.8",
+    "typescript": "5.9.3"
+  }
+}
