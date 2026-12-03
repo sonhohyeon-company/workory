@@ -1,0 +1,11 @@
+{
+  "name": "Workory 워커리",
+  "short_name": "Workory",
+  "description": "키워드로 기록하고, 보고서는 자동으로",
+  "start_url": "/today",
+  "display": "standalone",
+  "background_color": "#f7f8fa",
+  "theme_color": "#2f54eb",
+  "lang": "ko",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

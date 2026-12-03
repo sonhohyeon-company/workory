@@ -1,0 +1,114 @@
+@import 'tailwindcss';
+
+/* 다크 모드: html.dark */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ─────────────────────────────────────────────────────────
+   Workory 디자인 토큰 (docs/DESIGN_SYSTEM.md 참고)
+   의미 기반 토큰을 CSS 변수로 정의하고 Tailwind 테마에 연결한다.
+   ───────────────────────────────────────────────────────── */
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --border: #e3e6eb;
+  --border-strong: #cfd4dc;
+  --text: #16191f;
+  --text-2: #4b5260;
+  --text-3: #808796;
+  --brand: #2f54eb;
+  --brand-hover: #2346d6;
+  --brand-soft: #eef2ff;
+  --brand-text: #1e3fbf;
+  --running: #e8590c;
+  --running-soft: #fff4e6;
+  --success: #2b8a3e;
+  --success-soft: #ebfbee;
+  --warning: #b35c00;
+  --warning-soft: #fff9db;
+  --danger: #c92a2a;
+  --danger-soft: #fff5f5;
+  --ring: #2f54eb55;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0f1115;
+  --surface: #171a20;
+  --surface-2: #1e222a;
+  --border: #2a2f39;
+  --border-strong: #3a404c;
+  --text: #eceef2;
+  --text-2: #b3b9c5;
+  --text-3: #7f8796;
+  --brand: #5c7cfa;
+  --brand-hover: #748ffc;
+  --brand-soft: #1c2440;
+  --brand-text: #a5b8ff;
+  --running: #ff922b;
+  --running-soft: #2e2012;
+  --success: #51cf66;
+  --success-soft: #142a19;
+  --warning: #fcc419;
+  --warning-soft: #2b2510;
+  --danger: #ff6b6b;
+  --danger-soft: #2d1616;
+  --ring: #5c7cfa66;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--text-3);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-text: var(--brand-text);
+  --color-running: var(--running);
+  --color-running-soft: var(--running-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ring: var(--ring);
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo',
+    'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: 'tnum' 0;
+  -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -166,3 +166,11 @@ describe('용어 사전 결합', () => {
     expect(ruleBasedRewrite({ ...base, rawText: raw, glossary }).bulletPoints[0]).toBe(expected);
   });
 });
+
+describe('고객사 없는 프로젝트', () => {
+  it('프로젝트명을 문장 앞머리에 중복해 붙이지 않는다', () => {
+    const out = ruleBasedRewrite({ ...base, rawText: '업무 회의 참석', project: { name: '사내 업무', code: 'INTERNAL', clientName: null } });
+    expect(out.bulletPoints[0]).not.toMatch(/^사내 업무/);
+    expect(out.title).toContain('사내 업무');
+  });
+});

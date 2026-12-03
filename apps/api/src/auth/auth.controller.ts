@@ -9,6 +9,9 @@ import { ApiZodBody, ZodBody } from '../common/zod';
 import { SESSION_COOKIE } from './auth.guard';
 import { AuthService } from './auth.service';
 
+/** 로그인·가입 시도 제한 (IP당 분당). 기본 10, E2E 등 반복 테스트에서만 AUTH_RATE_LIMIT 로 상향 */
+const AUTH_LIMIT = Math.max(1, Number(process.env.AUTH_RATE_LIMIT ?? 10) || 10);
+
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
@@ -35,7 +38,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: AUTH_LIMIT, ttl: 60_000 } })
   @Post('signup')
   @ApiZodBody(signupSchema)
   async signup(@ZodBody(signupSchema) body: SignupInput, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
@@ -44,7 +47,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: AUTH_LIMIT, ttl: 60_000 } })
   @Post('login')
   @HttpCode(200)
   @ApiZodBody(loginSchema)

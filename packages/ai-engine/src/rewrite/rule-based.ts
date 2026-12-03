@@ -56,7 +56,9 @@ function findGlossary(phrase: string, glossary: RewriteInput['glossary']): Gloss
  * 사전에 없는 구는 원문을 그대로 유지한다.
  */
 export function ruleBasedRewrite(input: RewriteInput): RewriteOutput {
-  const clientLabel = input.project?.clientName || input.project?.name || '';
+  // 문장 앞머리에는 고객사명만 붙인다 (사내 프로젝트명을 붙이면 '사내 업무 업무 회의'처럼 어색해짐)
+  const clientLabel = input.project?.clientName || '';
+  const titleLabel = clientLabel || input.project?.name || '';
   const names = [input.project?.clientName ?? '', input.project?.name ?? '', input.project?.code ?? ''];
   const phrases = splitPhrases(input.rawText);
   const bullets: string[] = [];
@@ -110,7 +112,7 @@ export function ruleBasedRewrite(input: RewriteInput): RewriteOutput {
   const category = primary?.category ?? '기타';
   const titleSuffix = primary?.titleSuffix ?? '업무';
   return {
-    title: `${clientLabel ? `${clientLabel} ` : ''}${titleSuffix}`.slice(0, 80),
+    title: `${titleLabel ? `${titleLabel} ` : ''}${titleSuffix}`.slice(0, 80),
     category,
     subcategory: primary?.subcategory ?? '',
     summary: summary.replace(/^SW /, '소프트웨어 '),
